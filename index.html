@@ -18,6 +18,7 @@
         <div class="album-head">
             <h1 id="albumTitle"></h1>
             <span id="albumCount" class="muted"></span>
+            <button id="slideBtn" class="slide-btn" hidden>▶ Trình chiếu</button>
         </div>
         <div id="subAlbums" class="albums"></div>
         <h2 id="imagesTitle" class="section-title" hidden>Ảnh</h2>
@@ -47,6 +48,30 @@
         </div>
         <button class="lb-nav prev" id="lbPrev" aria-label="Ảnh trước">‹</button>
         <button class="lb-nav next" id="lbNext" aria-label="Ảnh sau">›</button>
+    </div>
+
+    <!-- Trình chiếu -->
+    <div class="slideshow" id="slideshow" hidden>
+        <img class="ss-img" id="ssImgA" alt="">
+        <img class="ss-img" id="ssImgB" alt="">
+        <div class="ss-progress"><div id="ssBar"></div></div>
+        <div class="ss-bar">
+            <span id="ssInfo" class="ss-info"></span>
+            <div class="ss-controls">
+                <button id="ssPrev" title="Ảnh trước (←)">⏮</button>
+                <button id="ssPlay" title="Dừng / chạy (Space)">⏸</button>
+                <button id="ssNext" title="Ảnh sau (→)">⏭</button>
+                <select id="ssSpeed" title="Thời gian mỗi ảnh">
+                    <option value="2000">2 giây</option>
+                    <option value="4000" selected>4 giây</option>
+                    <option value="6000">6 giây</option>
+                    <option value="10000">10 giây</option>
+                </select>
+                <button id="ssShuffle" title="Trộn ngẫu nhiên">🔀</button>
+                <button id="ssFull" title="Toàn màn hình (F)">⛶</button>
+                <button id="ssClose" title="Đóng (Esc)">✕</button>
+            </div>
+        </div>
     </div>
 
     <script src="./js/gallery.js"></script>

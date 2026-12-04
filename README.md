@@ -25,3 +25,7 @@ Mở bằng VS Code Live Server, hoặc chạy `python -m http.server` rồi và
 (Mở file trực tiếp `file://` sẽ không đọc được thư mục.)
 
 Trang slideshow cũ: `slideshow.html`.
+
+## Trình chiếu
+Mỗi gallery có nút **▶ Trình chiếu** (chiếu cả ảnh trong gallery con), chạy toàn màn hình, tự chuyển ảnh.
+Phím tắt: `Space` dừng/chạy, `←` `→` chuyển ảnh, `F` toàn màn hình, `Esc` thoát. Trên điện thoại vuốt trái/phải.

@@ -297,6 +297,13 @@
         }
     }
 
+    let slideList = []; // ảnh để trình chiếu: ảnh của album + mọi album con
+
+    /** Ảnh của album rồi lần lượt ảnh của các album con (theo thứ tự). */
+    function allImages(path) {
+        return [...sortImages(albums[path]), ...childrenOf(path).flatMap(allImages)];
+    }
+
     function showAlbum() {
         const hash = location.hash.slice(1).split('/').map((s) => { try { return decodeURIComponent(s); } catch (_) { return s; } }).join('/');
         const path = albums[hash] ? hash : childrenOf('')[0];
@@ -311,6 +318,9 @@
         $('albumTitle').textContent = name;
         $('albumCount').textContent = (subs.length ? `${subs.length} album · ` : '') + `${current.length} ảnh`;
         $('imagesTitle').hidden = !(subs.length && current.length);
+        slideList = allImages(path);
+        $('slideBtn').hidden = !slideList.length;
+        $('slideBtn').textContent = `▶ Trình chiếu (${slideList.length})`;
         document.title = name + ' – Thư viện ảnh';
         window.scrollTo(0, 0);
 
@@ -517,8 +527,153 @@
     // Khởi động
     // ------------------------------------------------------------------
 
+    // ------------------------------------------------------------------
+    // 4. Trình chiếu (slideshow) toàn màn hình
+    // ------------------------------------------------------------------
+
+    const ss = { list: [], order: [], pos: 0, playing: true, shuffle: false, timer: 0, uiTimer: 0, front: null, token: 0 };
+
+    function openSlideshow() {
+        if (!slideList.length) return;
+        ss.list = slideList.slice();
+        ss.order = ss.list.map((_, i) => i);
+        if (ss.shuffle) shuffleOrder();
+        ss.pos = 0;
+        ss.playing = true;
+        $('slideshow').hidden = false;
+        document.body.style.overflow = 'hidden';
+        const el = $('slideshow');
+        if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+        showUi();
+        updatePlayBtn();
+        showSlide();
+    }
+
+    function closeSlideshow() {
+        clearTimeout(ss.timer);
+        ss.token++;
+        $('slideshow').hidden = true;
+        document.body.style.overflow = '';
+        ['ssImgA', 'ssImgB'].forEach((id) => { $(id).classList.remove('on', 'kb'); $(id).removeAttribute('src'); });
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    }
+
+    function shuffleOrder() {
+        const o = ss.order;
+        for (let i = o.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [o[i], o[j]] = [o[j], o[i]];
+        }
+    }
+
+    function slideDuration() { return +$('ssSpeed').value; }
+
+    function showSlide() {
+        clearTimeout(ss.timer);
+        const token = ++ss.token;
+        const src = ss.list[ss.order[ss.pos]];
+        const back = ss.front === $('ssImgA') ? $('ssImgB') : $('ssImgA');
+
+        back.onload = () => {
+            if (token !== ss.token) return;
+            const dur = slideDuration();
+            back.style.setProperty('--ss-dur', (dur + 1000) + 'ms');
+            back.classList.add('on', 'kb');
+            if (ss.front) ss.front.classList.remove('on', 'kb');
+            ss.front = back;
+            $('ssInfo').textContent = `${ss.pos + 1} / ${ss.list.length} · ${fileName(src)}`;
+            startProgress();
+            if (ss.playing) ss.timer = setTimeout(nextSlide, dur);
+            // tải trước ảnh kế tiếp cho mượt
+            new Image().src = ss.list[ss.order[(ss.pos + 1) % ss.list.length]];
+        };
+        back.removeAttribute('src'); // để onload luôn chạy, kể cả khi trùng ảnh cũ
+        back.src = src;
+    }
+
+    function startProgress() {
+        const bar = $('ssBar');
+        bar.style.transition = 'none';
+        bar.style.width = '0';
+        if (!ss.playing) return;
+        void bar.offsetWidth; // ép trình duyệt vẽ lại trước khi chạy hiệu ứng
+        bar.style.transition = `width ${slideDuration()}ms linear`;
+        bar.style.width = '100%';
+    }
+
+    function nextSlide() { ss.pos = (ss.pos + 1) % ss.list.length; showSlide(); }
+    function prevSlide() { ss.pos = (ss.pos - 1 + ss.list.length) % ss.list.length; showSlide(); }
+
+    function togglePlay() {
+        ss.playing = !ss.playing;
+        updatePlayBtn();
+        clearTimeout(ss.timer);
+        if (ss.playing) { startProgress(); ss.timer = setTimeout(nextSlide, slideDuration()); }
+        else startProgress();
+        showUi();
+    }
+
+    function updatePlayBtn() {
+        $('ssPlay').textContent = ss.playing ? '⏸' : '▶';
+        $('ssShuffle').classList.toggle('on', ss.shuffle);
+    }
+
+    function showUi() {
+        const el = $('slideshow');
+        el.classList.add('show-ui');
+        clearTimeout(ss.uiTimer);
+        ss.uiTimer = setTimeout(() => { if (ss.playing) el.classList.remove('show-ui'); }, 2500);
+    }
+
+    function setupSlideshow() {
+        $('slideBtn').onclick = openSlideshow;
+        $('ssClose').onclick = closeSlideshow;
+        $('ssPlay').onclick = togglePlay;
+        $('ssNext').onclick = () => { nextSlide(); showUi(); };
+        $('ssPrev').onclick = () => { prevSlide(); showUi(); };
+        $('ssSpeed').onchange = () => { if (ss.playing) showSlide(); };
+        $('ssShuffle').onclick = () => {
+            const curr = ss.order[ss.pos];
+            ss.shuffle = !ss.shuffle;
+            ss.order = ss.list.map((_, i) => i);
+            if (ss.shuffle) shuffleOrder();
+            ss.pos = ss.order.indexOf(curr);
+            updatePlayBtn();
+        };
+        $('ssFull').onclick = () => {
+            if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+            else $('slideshow').requestFullscreen?.().catch(() => {});
+        };
+
+        const el = $('slideshow');
+        el.addEventListener('mousemove', showUi);
+        el.addEventListener('click', (e) => { if (e.target.classList.contains('ss-img')) showUi(); });
+
+        // vuốt trái/phải trên điện thoại
+        let touchX = null;
+        el.addEventListener('touchstart', (e) => { touchX = e.touches[0].clientX; }, { passive: true });
+        el.addEventListener('touchend', (e) => {
+            if (touchX === null) return;
+            const dx = e.changedTouches[0].clientX - touchX;
+            if (Math.abs(dx) > 50) (dx < 0 ? nextSlide : prevSlide)();
+            touchX = null;
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (el.hidden) return;
+            if (e.key === 'Escape') closeSlideshow();
+            else if (e.key === 'ArrowRight') nextSlide();
+            else if (e.key === 'ArrowLeft') prevSlide();
+            else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+            else if (e.key === 'f' || e.key === 'F') $('ssFull').click();
+            else return;
+            showUi();
+        });
+    }
+
     async function init() {
         setupLightbox();
+        setupSlideshow();
         $('menuToggle').onclick = () => $('menu').classList.toggle('open');
         $('status').textContent = 'Đang đọc thư mục ảnh…';
         try {
