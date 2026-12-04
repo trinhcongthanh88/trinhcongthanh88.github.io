@@ -29,3 +29,14 @@ Trang slideshow cũ: `slideshow.html`.
 ## Trình chiếu
 Mỗi gallery có nút **▶ Trình chiếu** (chiếu cả ảnh trong gallery con), chạy toàn màn hình, tự chuyển ảnh.
 Phím tắt: `Space` dừng/chạy, `←` `→` chuyển ảnh, `F` toàn màn hình, `Esc` thoát. Trên điện thoại vuốt trái/phải.
+
+## Nhạc nền khi trình chiếu
+Bỏ file nhạc (`mp3, m4a, aac, ogg, opus, wav, flac`) vào thư mục của gallery:
+```
+gallery/1-Tình-yêu/nhac-chung.mp3            <- nhạc cho Tình yêu và mọi gallery con chưa có nhạc riêng
+gallery/1-Tình-yêu/1-Nha-Trang/bien-xanh.mp3 <- nhạc riêng của Nha Trang
+gallery/nhac-mac-dinh.mp3                    <- (tuỳ chọn) nhạc chung cho mọi gallery
+```
+Gallery không có nhạc sẽ dùng nhạc của gallery cha. Nhiều bài trong một thư mục sẽ phát lần lượt theo tên.
+Khi trình chiếu: nút 🔊 / phím `M` tắt-bật nhạc, thanh trượt chỉnh âm lượng.
+Lưu ý GitHub giới hạn mỗi file 100 MB (nên dùng mp3 ~3–10 MB).

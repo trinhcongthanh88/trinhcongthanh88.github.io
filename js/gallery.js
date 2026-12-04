@@ -33,6 +33,14 @@
     };
 
     const IMAGE_RE = /\.(jpe?g|png|gif|webp|bmp|avif|svg)$/i;
+    const AUDIO_RE = /\.(mp3|m4a|aac|ogg|oga|opus|wav|flac)$/i;
+
+    /**
+     * Nhạc nền: { "đường/dẫn/album": ["url nhạc", ...], "": [nhạc chung] }
+     * Bỏ file nhạc vào thư mục gallery nào thì trình chiếu gallery đó phát nhạc đó;
+     * không có thì dùng nhạc của gallery cha, rồi nhạc chung đặt thẳng trong gallery/.
+     */
+    let music = {};
     const byName = (a, b) => a.localeCompare(b, 'vi', { numeric: true, sensitivity: 'base' });
     const $ = (id) => document.getElementById(id);
 
@@ -57,6 +65,7 @@
 
         for (const source of sources) {
             try {
+                music = {};
                 const albums = await source();
                 if (albums && Object.keys(albums).length) return albums;
             } catch (e) {
@@ -111,8 +120,11 @@
             const rel = node.path.slice(prefix.length);
             // mọi thư mục trong gallery/ (mọi cấp) là album, kể cả khi chưa có ảnh
             if (node.type === 'tree') { ensureAlbum(albums, rel); continue; }
-            if (node.type !== 'blob' || !IMAGE_RE.test(rel) || !rel.includes('/')) continue; // bỏ ảnh nằm thẳng trong gallery/
-            ensureAlbum(albums, parentPath(rel)).push(t.basePath + encodePath(node.path));
+            if (node.type !== 'blob') continue;
+            const url = t.basePath + encodePath(node.path);
+            if (AUDIO_RE.test(rel)) { (music[parentPath(rel)] = music[parentPath(rel)] || []).push(url); continue; }
+            if (!IMAGE_RE.test(rel) || !rel.includes('/')) continue; // bỏ ảnh nằm thẳng trong gallery/
+            ensureAlbum(albums, parentPath(rel)).push(url);
         }
         return albums;
     }
@@ -147,7 +159,7 @@
         const html = await res.text();
         const doc = new DOMParser().parseFromString(html, 'text/html');
         const base = new URL(dirUrl, location.href);
-        const dirs = [], files = [];
+        const dirs = [], files = [], audio = [];
         for (const a of doc.querySelectorAll('a[href]')) {
             const href = a.getAttribute('href');
             if (!href || href.startsWith('?') || href.startsWith('#')) continue;
@@ -157,15 +169,17 @@
             const rest = abs.pathname.slice(base.pathname.length);
             if (/^[^/]+\/$/.test(rest)) dirs.push(abs.pathname);
             else if (/^[^/]+$/.test(rest) && IMAGE_RE.test(rest)) files.push(abs.pathname);
+            else if (/^[^/]+$/.test(rest) && AUDIO_RE.test(rest)) audio.push(abs.pathname);
         }
-        return { dirs: [...new Set(dirs)], files: [...new Set(files)] };
+        return { dirs: [...new Set(dirs)], files: [...new Set(files)], audio: [...new Set(audio)] };
     }
 
     async function fromDirListing() {
         const albums = {};
         const walk = async (dirUrl, rel) => {
-            const { dirs, files } = await listDir(dirUrl);
+            const { dirs, files, audio } = await listDir(dirUrl);
             if (rel) ensureAlbum(albums, rel).push(...files);
+            if (audio.length) music[rel] = audio;
             await Promise.all(dirs.map((dir) => {
                 const name = decodeURIComponent(dir.split('/').filter(Boolean).pop());
                 return walk(dir, rel ? rel + '/' + name : name);
@@ -298,6 +312,15 @@
     }
 
     let slideList = []; // ảnh để trình chiếu: ảnh của album + mọi album con
+    let slideMusic = []; // nhạc nền cho trình chiếu
+
+    /** Nhạc của album; nếu không có thì của album cha, ... rồi nhạc chung trong gallery/. */
+    function musicFor(path) {
+        for (let p = path; ; p = parentPath(p)) {
+            if (music[p] && music[p].length) return music[p].slice().sort((a, b) => byName(fileName(a), fileName(b)));
+            if (p === '') return [];
+        }
+    }
 
     /** Ảnh của album rồi lần lượt ảnh của các album con (theo thứ tự). */
     function allImages(path) {
@@ -319,8 +342,10 @@
         $('albumCount').textContent = (subs.length ? `${subs.length} album · ` : '') + `${current.length} ảnh`;
         $('imagesTitle').hidden = !(subs.length && current.length);
         slideList = allImages(path);
+        slideMusic = musicFor(path);
         $('slideBtn').hidden = !slideList.length;
-        $('slideBtn').textContent = `▶ Trình chiếu (${slideList.length})`;
+        $('slideBtn').textContent = `▶ Trình chiếu (${slideList.length})` + (slideMusic.length ? ' ♪' : '');
+        $('slideBtn').title = slideMusic.length ? 'Có nhạc nền: ' + slideMusic.map(fileName).join(', ') : '';
         document.title = name + ' – Thư viện ảnh';
         window.scrollTo(0, 0);
 
@@ -547,11 +572,13 @@
         showUi();
         updatePlayBtn();
         showSlide();
+        startMusic(slideMusic);
     }
 
     function closeSlideshow() {
         clearTimeout(ss.timer);
         ss.token++;
+        stopMusic();
         $('slideshow').hidden = true;
         document.body.style.overflow = '';
         ['ssImgA', 'ssImgB'].forEach((id) => { $(id).classList.remove('on', 'kb'); $(id).removeAttribute('src'); });
@@ -608,9 +635,85 @@
         ss.playing = !ss.playing;
         updatePlayBtn();
         clearTimeout(ss.timer);
-        if (ss.playing) { startProgress(); ss.timer = setTimeout(nextSlide, slideDuration()); }
-        else startProgress();
+        if (ss.playing) { startProgress(); ss.timer = setTimeout(nextSlide, slideDuration()); resumeMusic(); }
+        else { startProgress(); pauseMusic(); }
         showUi();
+    }
+
+    // ---------- Nhạc nền ----------
+
+    const bgm = new Audio();
+    bgm.preload = 'auto';
+    const mus = {
+        list: [], idx: 0, fadeTimer: 0,
+        volume: +(localStorage.getItem('gallery-volume') ?? 0.6),
+        muted: localStorage.getItem('gallery-muted') === '1'
+    };
+
+    /** Đổi âm lượng từ từ tới `to` trong `ms` mili giây. */
+    function fadeTo(to, ms, done) {
+        clearInterval(mus.fadeTimer);
+        const from = bgm.volume, steps = Math.max(1, Math.round(ms / 50));
+        let i = 0;
+        mus.fadeTimer = setInterval(() => {
+            i++;
+            bgm.volume = Math.min(1, Math.max(0, from + (to - from) * (i / steps)));
+            if (i >= steps) { clearInterval(mus.fadeTimer); done && done(); }
+        }, 50);
+    }
+
+    function startMusic(list) {
+        mus.list = list;
+        mus.idx = 0;
+        $('ssMute').hidden = $('ssVolume').hidden = !list.length;
+        updateMusicUi();
+        if (list.length) playTrack();
+    }
+
+    function playTrack() {
+        bgm.src = mus.list[mus.idx];
+        bgm.muted = mus.muted;
+        bgm.volume = 0;
+        bgm.play().then(() => fadeTo(mus.volume, 1500)).catch(() => {});
+        updateMusicUi();
+    }
+
+    // hết bài -> bài kế tiếp trong thư mục (lặp lại danh sách)
+    bgm.addEventListener('ended', () => {
+        if (!mus.list.length) return;
+        mus.idx = (mus.idx + 1) % mus.list.length;
+        playTrack();
+    });
+    // file lỗi -> thử bài kế tiếp (nếu chỉ có 1 bài thì thôi)
+    bgm.addEventListener('error', () => {
+        if (mus.list.length > 1 && !$('slideshow').hidden) {
+            mus.idx = (mus.idx + 1) % mus.list.length;
+            playTrack();
+        }
+    });
+
+    function pauseMusic() { if (mus.list.length) fadeTo(0, 400, () => bgm.pause()); }
+    function resumeMusic() {
+        if (!mus.list.length) return;
+        bgm.play().then(() => fadeTo(mus.volume, 800)).catch(() => {});
+    }
+    function stopMusic() {
+        if (!mus.list.length) return;
+        mus.list = [];
+        fadeTo(0, 600, () => { bgm.pause(); bgm.removeAttribute('src'); bgm.load(); });
+    }
+
+    function toggleMute() {
+        mus.muted = !mus.muted;
+        bgm.muted = mus.muted;
+        localStorage.setItem('gallery-muted', mus.muted ? '1' : '0');
+        updateMusicUi();
+    }
+
+    function updateMusicUi() {
+        $('ssMute').textContent = mus.muted ? '🔇' : '🔊';
+        $('ssVolume').value = Math.round(mus.volume * 100);
+        $('ssMusic').textContent = mus.list.length ? '♪ ' + fileName(mus.list[mus.idx]).replace(/\.[^.]+$/, '') : '';
     }
 
     function updatePlayBtn() {
@@ -628,6 +731,14 @@
     function setupSlideshow() {
         $('slideBtn').onclick = openSlideshow;
         $('ssClose').onclick = closeSlideshow;
+        $('ssMute').onclick = toggleMute;
+        $('ssVolume').oninput = (e) => {
+            mus.volume = e.target.value / 100;
+            clearInterval(mus.fadeTimer);
+            bgm.volume = mus.volume;
+            localStorage.setItem('gallery-volume', mus.volume);
+            if (mus.muted && mus.volume > 0) toggleMute();
+        };
         $('ssPlay').onclick = togglePlay;
         $('ssNext').onclick = () => { nextSlide(); showUi(); };
         $('ssPrev').onclick = () => { prevSlide(); showUi(); };
@@ -666,6 +777,7 @@
             else if (e.key === 'ArrowLeft') prevSlide();
             else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
             else if (e.key === 'f' || e.key === 'F') $('ssFull').click();
+            else if ((e.key === 'm' || e.key === 'M') && mus.list.length) toggleMute();
             else return;
             showUi();
         });

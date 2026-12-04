@@ -56,8 +56,13 @@
         <img class="ss-img" id="ssImgB" alt="">
         <div class="ss-progress"><div id="ssBar"></div></div>
         <div class="ss-bar">
-            <span id="ssInfo" class="ss-info"></span>
+            <div class="ss-info">
+                <span id="ssInfo"></span>
+                <span id="ssMusic" class="ss-music"></span>
+            </div>
             <div class="ss-controls">
+                <button id="ssMute" title="Tắt/bật nhạc (M)" hidden>🔊</button>
+                <input id="ssVolume" type="range" min="0" max="100" title="Âm lượng" hidden>
                 <button id="ssPrev" title="Ảnh trước (←)">⏮</button>
                 <button id="ssPlay" title="Dừng / chạy (Space)">⏸</button>
                 <button id="ssNext" title="Ảnh sau (→)">⏭</button>
