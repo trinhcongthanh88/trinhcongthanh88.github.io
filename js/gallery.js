@@ -339,7 +339,8 @@
 
         const name = prettyName(baseName(path));
         $('albumTitle').textContent = name;
-        $('albumCount').textContent = (subs.length ? `${subs.length} album · ` : '') + `${current.length} ảnh`;
+        $('albumCount').textContent = [subs.length && `${subs.length} album`, (current.length || !subs.length) && `${current.length} ảnh`]
+            .filter(Boolean).join(' · ');
         $('imagesTitle').hidden = !(subs.length && current.length);
         slideList = allImages(path);
         slideMusic = musicFor(path);
