@@ -2,10 +2,14 @@
  * Thư viện ảnh tự động theo thư mục.
  *
  *   gallery/
- *     Du-lich/   anh1.jpg, anh2.png ...   -> mục menu "Du lich"
- *     Gia-dinh/  ...                       -> mục menu "Gia dinh"
+ *     1-Tình-yêu/              -> mục menu "Tình yêu"
+ *       anh1.jpg ...           -> ảnh của mục
+ *       Đà-Lạt-2024/           -> gallery con (hiện trong menu xổ xuống + thẻ album)
+ *         anh2.jpg ...
+ *     2-Gia-đình/ ...
  *
- * Thêm một thư mục mới trong gallery/ là menu tự có thêm mục đó.
+ * Thêm một thư mục mới (ở bất kỳ cấp nào) là menu/album tự có thêm mục đó.
+ * Số ở đầu tên chỉ để sắp thứ tự, không hiện ra.
  *
  * Cách lấy danh sách file (trình duyệt không tự liệt kê được thư mục):
  *   1. Trên GitHub Pages (*.github.io): đọc cây thư mục của repo qua GitHub API.
@@ -41,7 +45,10 @@
     // 1. Lấy danh sách album
     // ------------------------------------------------------------------
 
-    /** Trả về { "TenAlbum": ["url ảnh", ...], ... } */
+    /**
+     * Trả về { "đường/dẫn/album": ["url ảnh", ...], ... }
+     * Khoá có thể nhiều cấp: "1-Tình-yêu", "1-Tình-yêu/Đà-Lạt", ...
+     */
     async function loadAlbums() {
         const errors = [];
         const sources = location.hostname.endsWith('.github.io')
@@ -100,16 +107,12 @@
         const prefix = CONFIG.root + '/';
         const albums = {};
         for (const node of tree) {
-            // thư mục con trực tiếp của gallery/ là album, kể cả khi chưa có ảnh
-            if (node.type === 'tree' && node.path.startsWith(prefix) && !node.path.slice(prefix.length).includes('/')) {
-                albums[node.path.slice(prefix.length)] = albums[node.path.slice(prefix.length)] || [];
-                continue;
-            }
-            if (node.type !== 'blob' || !node.path.startsWith(prefix) || !IMAGE_RE.test(node.path)) continue;
-            const parts = node.path.slice(prefix.length).split('/');
-            if (parts.length < 2) continue; // ảnh nằm thẳng trong gallery/, không thuộc album nào
-            const album = parts[0];
-            (albums[album] = albums[album] || []).push(t.basePath + encodePath(node.path));
+            if (!node.path.startsWith(prefix)) continue;
+            const rel = node.path.slice(prefix.length);
+            // mọi thư mục trong gallery/ (mọi cấp) là album, kể cả khi chưa có ảnh
+            if (node.type === 'tree') { ensureAlbum(albums, rel); continue; }
+            if (node.type !== 'blob' || !IMAGE_RE.test(rel) || !rel.includes('/')) continue; // bỏ ảnh nằm thẳng trong gallery/
+            ensureAlbum(albums, parentPath(rel)).push(t.basePath + encodePath(node.path));
         }
         return albums;
     }
@@ -120,9 +123,21 @@
         const data = await res.json();
         const albums = {};
         for (const [album, files] of Object.entries(data)) {
-            albums[album] = files.map((f) => `${CONFIG.root}/${encodePath(album)}/${encodePath(f)}`);
+            ensureAlbum(albums, album).push(...files.map((f) => `${CONFIG.root}/${encodePath(album)}/${encodePath(f)}`));
         }
         return albums;
+    }
+
+    const parentPath = (p) => p.split('/').slice(0, -1).join('/');
+
+    /** Đăng ký album (và các album cha của nó), trả về mảng ảnh của album. */
+    function ensureAlbum(albums, path) {
+        const parts = path.split('/');
+        for (let i = 1; i < parts.length; i++) {
+            const p = parts.slice(0, i).join('/');
+            albums[p] = albums[p] || [];
+        }
+        return (albums[path] = albums[path] || []);
     }
 
     /** Đọc các liên kết trong trang liệt kê thư mục của server. */
@@ -147,12 +162,16 @@
     }
 
     async function fromDirListing() {
-        const root = await listDir(CONFIG.root + '/');
         const albums = {};
-        await Promise.all(root.dirs.map(async (dir) => {
-            const name = decodeURIComponent(dir.split('/').filter(Boolean).pop());
-            albums[name] = (await listDir(dir)).files;
-        }));
+        const walk = async (dirUrl, rel) => {
+            const { dirs, files } = await listDir(dirUrl);
+            if (rel) ensureAlbum(albums, rel).push(...files);
+            await Promise.all(dirs.map((dir) => {
+                const name = decodeURIComponent(dir.split('/').filter(Boolean).pop());
+                return walk(dir, rel ? rel + '/' + name : name);
+            }));
+        };
+        await walk(CONFIG.root + '/', '');
         return albums;
     }
 
@@ -163,35 +182,142 @@
     let albums = {};
     let current = [];   // danh sách url ảnh của album đang xem
 
-    function renderMenu(names, active) {
+    const baseName = (p) => p.split('/').pop();
+    const hashOf = (p) => '#' + p.split('/').map(encodeURIComponent).join('/');
+    const sortImages = (list) => list.slice().sort((a, b) => byName(fileName(a), fileName(b)));
+
+    /** Album con trực tiếp của path ('' = cấp gốc), đã sắp xếp. */
+    function childrenOf(path) {
+        return Object.keys(albums)
+            .filter((p) => parentPath(p) === path)
+            .sort((a, b) => byName(baseName(a), baseName(b)));
+    }
+
+    /** Tổng số ảnh của album, tính cả album con. */
+    function totalImages(path) {
+        return Object.keys(albums)
+            .filter((p) => p === path || p.startsWith(path + '/'))
+            .reduce((n, p) => n + albums[p].length, 0);
+    }
+
+    /** Ảnh bìa: ảnh đầu tiên của album, nếu không có thì lấy trong album con. */
+    function coverOf(path) {
+        if (albums[path].length) return sortImages(albums[path])[0];
+        for (const child of childrenOf(path)) {
+            const c = coverOf(child);
+            if (c) return c;
+        }
+        return null;
+    }
+
+    function renderMenu(active) {
         const menu = $('menu');
+        const top = active.split('/')[0];
         menu.innerHTML = '';
-        for (const name of names) {
+        for (const path of childrenOf('')) {
+            const item = document.createElement('div');
+            item.className = 'menu-item';
             const a = document.createElement('a');
-            a.href = '#' + encodeURIComponent(name);
-            a.textContent = prettyName(name);
-            a.title = `${albums[name].length} ảnh`;
-            if (name === active) a.classList.add('active');
-            a.addEventListener('click', () => menu.classList.remove('open'));
-            menu.appendChild(a);
+            a.href = hashOf(path);
+            a.textContent = prettyName(baseName(path));
+            a.title = `${totalImages(path)} ảnh`;
+            if (path === top) a.classList.add('active');
+            item.appendChild(a);
+
+            const subs = childrenOf(path);
+            if (subs.length) {
+                a.classList.add('has-sub');
+                const drop = document.createElement('div');
+                drop.className = 'submenu';
+                for (const sub of subs) {
+                    const s = document.createElement('a');
+                    s.href = hashOf(sub);
+                    s.textContent = prettyName(baseName(sub));
+                    if (active === sub || active.startsWith(sub + '/')) s.classList.add('active');
+                    drop.appendChild(s);
+                }
+                item.appendChild(drop);
+            }
+            menu.appendChild(item);
+        }
+        menu.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => menu.classList.remove('open')));
+    }
+
+    function renderBreadcrumb(path) {
+        const nav = $('breadcrumb');
+        nav.innerHTML = '';
+        const parts = path.split('/');
+        if (parts.length < 2) return;
+        parts.forEach((part, i) => {
+            const p = parts.slice(0, i + 1).join('/');
+            if (i) nav.append(' › ');
+            if (i === parts.length - 1) {
+                const span = document.createElement('span');
+                span.textContent = prettyName(part);
+                nav.appendChild(span);
+            } else {
+                const a = document.createElement('a');
+                a.href = hashOf(p);
+                a.textContent = prettyName(part);
+                nav.appendChild(a);
+            }
+        });
+    }
+
+    function renderSubAlbums(path) {
+        const box = $('subAlbums');
+        box.innerHTML = '';
+        for (const sub of childrenOf(path)) {
+            const a = document.createElement('a');
+            a.className = 'album-card';
+            a.href = hashOf(sub);
+            const cover = coverOf(sub);
+            const thumb = document.createElement('div');
+            thumb.className = 'album-cover';
+            if (cover) {
+                const img = document.createElement('img');
+                img.loading = 'lazy';
+                img.alt = '';
+                img.onload = () => img.classList.add('loaded');
+                img.src = cover;
+                thumb.appendChild(img);
+            } else {
+                thumb.textContent = '🖼';
+            }
+            const info = document.createElement('div');
+            info.className = 'album-info';
+            const title = document.createElement('b');
+            title.textContent = prettyName(baseName(sub));
+            const meta = document.createElement('span');
+            const nSub = childrenOf(sub).length;
+            meta.textContent = `${totalImages(sub)} ảnh` + (nSub ? ` · ${nSub} album` : '');
+            info.append(title, meta);
+            a.append(thumb, info);
+            box.appendChild(a);
         }
     }
 
     function showAlbum() {
-        const names = Object.keys(albums).sort(byName);
-        let name = decodeURIComponent(location.hash.slice(1));
-        if (!albums[name]) name = names[0];
+        const hash = location.hash.slice(1).split('/').map((s) => { try { return decodeURIComponent(s); } catch (_) { return s; } }).join('/');
+        const path = albums[hash] ? hash : childrenOf('')[0];
+        const subs = childrenOf(path);
 
-        renderMenu(names, name);
-        current = albums[name].slice().sort((a, b) => byName(fileName(a), fileName(b)));
-        $('albumTitle').textContent = prettyName(name);
-        $('albumCount').textContent = `${current.length} ảnh`;
-        document.title = prettyName(name) + ' – Thư viện ảnh';
+        renderMenu(path);
+        renderBreadcrumb(path);
+        renderSubAlbums(path);
+        current = sortImages(albums[path]);
+
+        const name = prettyName(baseName(path));
+        $('albumTitle').textContent = name;
+        $('albumCount').textContent = (subs.length ? `${subs.length} album · ` : '') + `${current.length} ảnh`;
+        $('imagesTitle').hidden = !(subs.length && current.length);
+        document.title = name + ' – Thư viện ảnh';
+        window.scrollTo(0, 0);
 
         const grid = $('grid');
         grid.innerHTML = '';
-        $('status').innerHTML = current.length ? '' :
-            `Album này chưa có ảnh. Hãy bỏ ảnh vào thư mục <code>${CONFIG.root}/${escapeHtml(name)}/</code> rồi push lên GitHub.`;
+        $('status').innerHTML = current.length || subs.length ? '' :
+            `Album này chưa có ảnh. Hãy bỏ ảnh vào thư mục <code>${CONFIG.root}/${escapeHtml(path)}/</code> rồi push lên GitHub.`;
         current.forEach((src, i) => {
             const fig = document.createElement('figure');
             const img = document.createElement('img');

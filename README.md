@@ -9,6 +9,17 @@ Thư viện ảnh tĩnh (HTML + CSS + JS), menu tự sinh theo thư mục.
 2. Bỏ ảnh vào (`jpg, jpeg, png, gif, webp, bmp, avif, svg`).
 3. Commit + push. Menu tự có thêm mục mới.
 
+## Gallery con
+Tạo thư mục bên trong một mục, ví dụ:
+```
+gallery/1-Tình-yêu/
+  anh-chung.jpg          <- ảnh của mục Tình yêu
+  1-Đà-Lạt-2024/         <- gallery con: hiện trong menu xổ xuống và thành thẻ album
+    anh1.jpg
+  2-Nha-Trang/
+    Ngày-1/              <- lồng thêm cấp nữa cũng được
+```
+
 ## Chạy trên máy
 Mở bằng VS Code Live Server, hoặc chạy `python -m http.server` rồi vào http://localhost:8000.
 (Mở file trực tiếp `file://` sẽ không đọc được thư mục.)
