@@ -33,7 +33,8 @@
     const $ = (id) => document.getElementById(id);
 
     const encodePath = (p) => p.split('/').map(encodeURIComponent).join('/');
-    const prettyName = (s) => s.replace(/[-_]+/g, ' ').trim();
+    // "1-Tình-yêu" -> "Tình yêu" (số đầu tên chỉ để sắp thứ tự menu)
+    const prettyName = (s) => s.normalize('NFC').replace(/^\d+[-_. ]+/, '').replace(/[-_]+/g, ' ').trim();
     const fileName = (p) => decodeURIComponent(p.split('/').pop());
 
     // ------------------------------------------------------------------
@@ -99,6 +100,11 @@
         const prefix = CONFIG.root + '/';
         const albums = {};
         for (const node of tree) {
+            // thư mục con trực tiếp của gallery/ là album, kể cả khi chưa có ảnh
+            if (node.type === 'tree' && node.path.startsWith(prefix) && !node.path.slice(prefix.length).includes('/')) {
+                albums[node.path.slice(prefix.length)] = albums[node.path.slice(prefix.length)] || [];
+                continue;
+            }
             if (node.type !== 'blob' || !node.path.startsWith(prefix) || !IMAGE_RE.test(node.path)) continue;
             const parts = node.path.slice(prefix.length).split('/');
             if (parts.length < 2) continue; // ảnh nằm thẳng trong gallery/, không thuộc album nào
@@ -145,8 +151,7 @@
         const albums = {};
         await Promise.all(root.dirs.map(async (dir) => {
             const name = decodeURIComponent(dir.split('/').filter(Boolean).pop());
-            const { files } = await listDir(dir);
-            if (files.length) albums[name] = files;
+            albums[name] = (await listDir(dir)).files;
         }));
         return albums;
     }
@@ -185,6 +190,8 @@
 
         const grid = $('grid');
         grid.innerHTML = '';
+        $('status').innerHTML = current.length ? '' :
+            `Album này chưa có ảnh. Hãy bỏ ảnh vào thư mục <code>${CONFIG.root}/${escapeHtml(name)}/</code> rồi push lên GitHub.`;
         current.forEach((src, i) => {
             const fig = document.createElement('figure');
             const img = document.createElement('img');

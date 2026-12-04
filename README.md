@@ -3,8 +3,9 @@
 Thư viện ảnh tĩnh (HTML + CSS + JS), menu tự sinh theo thư mục.
 
 ## Thêm album
-1. Tạo thư mục con trong `gallery/`, ví dụ `gallery/Du-lich-Da-Lat/`
-   (dấu `-` hoặc `_` sẽ hiện thành khoảng trắng trên menu).
+1. Tạo thư mục con trong `gallery/`, ví dụ `gallery/7-Du-lịch-Đà-Lạt/`
+   (số ở đầu chỉ để sắp thứ tự menu, không hiện ra;
+   dấu `-` hoặc `_` hiện thành khoảng trắng).
 2. Bỏ ảnh vào (`jpg, jpeg, png, gif, webp, bmp, avif, svg`).
 3. Commit + push. Menu tự có thêm mục mới.
 
